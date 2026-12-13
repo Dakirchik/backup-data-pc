@@ -1,0 +1,31 @@
+name: Publish release
+on:
+  push:
+    tags: ['v1.0.0']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify
+        shell: pwsh
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path config/backup-menu.ps1).Path, [ref]$null, [ref]$errors)
+          if ($errors -or (Get-Content config/devices.example.json -Raw | ConvertFrom-Json).devices.Count) { throw "Check backup files" }
+          git archive --format=zip --output=backup-data-pc-1.0.0.zip HEAD -- Start.cmd config/backup-menu.ps1 config/devices.example.json VERSION README.md docs LICENSE NOTICE.txt
+          if ($LASTEXITCODE) { throw "Packaging failed" }
+          Get-FileHash backup-data-pc-1.0.0.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA256SUMS.txt -Encoding utf8
+      - name: Publish tagged files
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.0" --verify-tag --title "Backup Data PC 1.0.0 — резервное копирование для Windows" --notes-file RELEASE.md backup-data-pc-1.0.0.zip SHA256SUMS.txt

@@ -48,10 +48,42 @@ function Pause-Menu {
     [void](Read-Host 'Enter - продолжить')
 }
 
+$script:DakirTheme = $env:DAKIR_THEME
+function Write-DakirLine {
+    param([string]$Text, [string]$Role = 'ink')
+    if ($null -ne $env:NO_COLOR -or $env:TERM -eq 'dumb' -or [Console]::IsOutputRedirected) {
+        Write-Host $Text
+        return
+    }
+    if ($Host.UI.SupportsVirtualTerminal -or $env:WT_SESSION -or $env:COLORTERM -in @('truecolor','24bit')) {
+        $palette = if ($script:DakirTheme -eq 'light') {
+            @{ bg='252;251;255'; surface='255;255;255'; ink='18;11;31'; muted='96;88;111'; accent='99;53;173'; tint='238;230;255'; danger='172;35;60'; success='0;103;72'; action='255;176;32'; onAction='18;11;31' }
+        } else {
+            @{ bg='16;14;24'; surface='25;22;33'; ink='248;245;255'; muted='185;179;201'; accent='196;166;255'; tint='51;39;71'; danger='255;152;155'; success='116;223;188'; action='255;176;32'; onAction='18;11;31' }
+        }
+        $fg = $palette[$Role]
+        $bg = $palette.bg
+        if ($Role -eq 'action') { $fg = $palette.onAction; $bg = $palette.action }
+        if ($Role -eq 'heading') { $fg = $palette.ink; $bg = $palette.tint }
+        $esc = [char]27
+        Write-Host "$esc[38;2;$fg;48;2;${bg}m$Text$esc[0m"
+    } elseif ($Role -eq 'action') {
+        Write-Host $Text -ForegroundColor Black -BackgroundColor Yellow
+    } elseif ($Role -eq 'heading') {
+        Write-Host $Text -ForegroundColor White -BackgroundColor DarkMagenta
+    } else {
+        $fallback = @{ danger='Red'; success='Green'; accent='Cyan' }
+        if ($fallback.ContainsKey($Role)) { Write-Host $Text -ForegroundColor $fallback[$Role] }
+        else { Write-Host $Text }
+    }
+}
+
 function Write-Title([string]$Text) {
-    Clear-Host
-    Write-Host "=== $Text ===" -ForegroundColor Cyan
-    Write-Host "HDD: $script:Root   |   Компьютер: $env:COMPUTERNAME" -ForegroundColor DarkGray
+    if (-not [Console]::IsOutputRedirected) { Clear-Host }
+    Write-DakirLine ' Backup Data PC   /   Built by DAKIR ' heading
+    Write-DakirLine " $Text " action
+    Write-DakirLine "Компьютер: $env:COMPUTERNAME" muted
+    Write-DakirLine "Диск: $script:Root" muted
     Write-Host ''
 }
 
@@ -200,19 +232,19 @@ function Show-DeviceList($Devices) {
         $note = ''
         if (-not (Test-ThisPc $d)) { $note = "  (другой компьютер: $($d.computerName))" }
         Write-Host ('{0}. {1}{2}' -f ($i + 1), $d.name, $note)
-        foreach ($s in @(Get-Sources $d)) { Write-Host ('      источник: {0}' -f $s.path) -ForegroundColor DarkGray }
+        foreach ($s in @(Get-Sources $d)) { Write-DakirLine ('      источник: {0}' -f $s.path) muted }
     }
 }
 
 # Возвращает выбранное устройство или $null, если пользователь вернулся назад
 function Select-Device($Devices, [string]$Prompt) {
     if ($Devices.Count -eq 0) {
-        Write-Host 'Устройств пока нет. Добавьте через пункт "Добавить устройство".' -ForegroundColor Yellow
+        Write-DakirLine 'Устройств пока нет. Добавьте через пункт "Добавить устройство".' accent
         Pause-Menu
         return $null
     }
     Show-DeviceList $Devices
-    Write-Host '0. Назад'
+    Write-DakirLine '0. Назад' accent
     Write-Host ''
     $n = 0
     if (-not [int]::TryParse((Ask $Prompt), [ref]$n) -or $n -lt 1 -or $n -gt $Devices.Count) { return $null }
@@ -405,7 +437,7 @@ function Invoke-RobocopyWithProgress([string[]]$RoboArgs, [string]$LogFile, $Pla
             # Ошибки показываем сразу, красным, отдельной строкой, и привязываем к текущему файлу.
             if ($line -match '(ERROR|Ошибка)\s+\d+\s+\(0x') {
                 Clear-ProgressLine $w
-                Write-Host $line.Trim() -ForegroundColor Red
+                Write-DakirLine $line.Trim() danger
                 if ($cur) { $cur.Status = 'ошибка'; $cur.Note = $line.Trim() } else { $notes.Add($line.Trim()) }
                 continue
             }
@@ -444,7 +476,7 @@ function Invoke-RobocopyWithProgress([string[]]$RoboArgs, [string]$LogFile, $Pla
 
     # Короткий итог robocopy: заголовок таблицы и строки Dirs / Files / Bytes.
     $n = [Math]::Min(4, $summary.Count)
-    for ($i = 0; $i -lt $n; $i++) { Write-Host $summary[$i] -ForegroundColor DarkGray }
+    for ($i = 0; $i -lt $n; $i++) { Write-DakirLine $summary[$i] muted }
 
     return [pscustomobject]@{ Code = $code; Records = $records.ToArray(); Notes = $notes.ToArray() }
 }
@@ -520,18 +552,18 @@ function Open-FileAtLine([string]$Path, [int]$Line) {
     $code = Get-Command code -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($code) {
         Start-Process -FilePath $code.Source -ArgumentList ('-g "{0}:{1}"' -f $Path, $Line)
-        Write-Host "Открыто в VS Code, строка $Line." -ForegroundColor DarkGray
+        Write-DakirLine "Открыто в VS Code, строка $Line." muted
         return
     }
     $npp = @("$env:ProgramFiles\Notepad++\notepad++.exe", "${env:ProgramFiles(x86)}\Notepad++\notepad++.exe") |
         Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
     if ($npp) {
         Start-Process -FilePath $npp -ArgumentList ('-n{0} "{1}"' -f $Line, $Path)
-        Write-Host "Открыто в Notepad++, строка $Line." -ForegroundColor DarkGray
+        Write-DakirLine "Открыто в Notepad++, строка $Line." muted
         return
     }
     Start-Process -FilePath 'notepad.exe' -ArgumentList ('"{0}"' -f $Path)
-    Write-Host "Открыто в Блокноте. Он не умеет переходить к строке: нажмите Ctrl+G и введите $Line." -ForegroundColor Yellow
+    Write-DakirLine "Открыто в Блокноте. Он не умеет переходить к строке: нажмите Ctrl+G и введите $Line." accent
 }
 
 function Format-Duration([TimeSpan]$Span) {
@@ -596,14 +628,14 @@ function Invoke-Sync($Dev) {
     Write-Title "Синхронизация: $($Dev.name)"
 
     if (-not (Test-ThisPc $Dev)) {
-        Write-Host "Устройство привязано к компьютеру '$($Dev.computerName)', а вы сейчас на '$env:COMPUTERNAME'." -ForegroundColor Red
+        Write-DakirLine "Устройство привязано к компьютеру '$($Dev.computerName)', а вы сейчас на '$env:COMPUTERNAME'." danger
         Write-Host 'Синхронизация остановлена. Если это тот же компьютер (например, переустановили Windows),'
         Write-Host 'откройте настройки устройства и выберите "Привязать к этому компьютеру".'
         Pause-Menu; return
     }
     $sources = @(Get-Sources $Dev)
     if ($sources.Count -eq 0) {
-        Write-Host 'У устройства нет папок-источников. Добавьте их в настройках.' -ForegroundColor Red
+        Write-DakirLine 'У устройства нет папок-источников. Добавьте их в настройках.' danger
         Pause-Menu; return
     }
 
@@ -635,7 +667,7 @@ function Invoke-Sync($Dev) {
             }
         }
         if ($problem) {
-            Write-Host "ПРОПУЩЕНО: $($s.path) - $problem" -ForegroundColor Red
+            Write-DakirLine "ПРОПУЩЕНО: $($s.path) - $problem" danger
             $skipped++
             $skippedNotes += "$($s.path) - $problem"
         } else {
@@ -645,7 +677,7 @@ function Invoke-Sync($Dev) {
 
     if ($jobs.Count -eq 0) {
         Write-Host ''
-        Write-Host 'Нечего копировать: все папки пропущены. Ничего не сделано.' -ForegroundColor Red
+        Write-DakirLine 'Нечего копировать: все папки пропущены. Ничего не сделано.' danger
         Pause-Menu; return
     }
 
@@ -655,9 +687,9 @@ function Invoke-Sync($Dev) {
         Write-Host "Куда   : $($j.Dst)"
         Write-Host ''
     }
-    Write-Host '1. Копировать'
-    Write-Host '2. Пробный запуск (показать, что будет скопировано, ничего не копируя)'
-    Write-Host '0. Отмена'
+    Write-DakirLine '1. Копировать' accent
+    Write-DakirLine '2. Пробный запуск (показать, что будет скопировано, ничего не копируя)' accent
+    Write-DakirLine '0. Отмена' accent
     $mode = Ask 'Выбор'
     if ($mode -ne '1' -and $mode -ne '2') { return }
     $dry = ($mode -eq '2')
@@ -681,7 +713,7 @@ function Invoke-Sync($Dev) {
     $extraLine  = 0
     foreach ($j in $jobs) {
         Write-Host ''
-        Write-Host "--- $($j.Src) ---" -ForegroundColor Cyan
+        Write-DakirLine "--- $($j.Src) ---" accent
         if (-not $dry) { New-Item -ItemType Directory -Force -Path $j.Dst | Out-Null }
 
         # /E - с подпапками, /XO - не перезаписывать более новые файлы в копии.
@@ -700,7 +732,7 @@ function Invoke-Sync($Dev) {
         $plan = Get-RobocopyPlan $roboArgs $j.Src $j.Dst
         Write-Host -NoNewline ("`r" + (' ' * 30) + "`r")
         if ($plan.Files -eq 0) {
-            Write-Host 'Нечего копировать: копия уже актуальна.' -ForegroundColor Green
+            Write-DakirLine 'Нечего копировать: копия уже актуальна.' success
         } else {
             Write-Host ('К копированию: {0}' -f (Format-Size $plan.Bytes))
 
@@ -709,7 +741,7 @@ function Invoke-Sync($Dev) {
             foreach ($r in $res.Records) { $allRecords.Add($r) }
             foreach ($n in $res.Notes) { $allNotes.Add($n) }
             if ($code -gt $worst) { $worst = $code }
-            if ($code -ge 8) { Write-Host "Эта папка завершена С ОШИБКАМИ (код $code)." -ForegroundColor Red }
+            if ($code -ge 8) { Write-DakirLine "Эта папка завершена С ОШИБКАМИ (код $code)." danger }
         }
 
         # Ищем лишнее в копии (есть на HDD, нет в источнике): только список в техническом логе, ничего не удаляется.
@@ -725,11 +757,11 @@ function Invoke-Sync($Dev) {
             # Запоминаем главу первой папки, где нашлось лишнее.
             if ($extraLine -eq 0 -and ($extra.Files.Count -gt 0 -or $extra.Dirs.Count -gt 0)) { $extraLine = $chapterLine }
             if ($extra.Files.Count -gt 0 -or $extra.Dirs.Count -gt 0) {
-                Write-Host ('Лишнее в копии: папок {0}, файлов {1} (список в техническом логе)' -f $extra.Dirs.Count, $extra.Files.Count) -ForegroundColor Yellow
+                Write-DakirLine ('Лишнее в копии: папок {0}, файлов {1} (список в техническом логе)' -f $extra.Dirs.Count, $extra.Files.Count) accent
             }
         } catch {
             Write-Host ("`r" + (' ' * 40) + "`r") -NoNewline
-            Write-Host "Не удалось найти лишнее в копии: $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-DakirLine "Не удалось найти лишнее в копии: $($_.Exception.Message)" accent
         }
     }
 
@@ -737,28 +769,28 @@ function Invoke-Sync($Dev) {
     $reportPath = ''
     if (-not $dry) {
         try { $reportPath = Write-SyncReport $Dev $started $finished $allRecords.ToArray() $skippedNotes $allNotes.ToArray() $worst $runId $log $extraFiles $extraDirs }
-        catch { Write-Host "Не удалось записать отчёт: $($_.Exception.Message)" -ForegroundColor Yellow }
+        catch { Write-DakirLine "Не удалось записать отчёт: $($_.Exception.Message)" accent }
     }
 
     Write-Host ''
     if ($worst -ge 8) {
-        Write-Host "Завершено С ОШИБКАМИ (наибольший код robocopy $worst)." -ForegroundColor Red
+        Write-DakirLine "Завершено С ОШИБКАМИ (наибольший код robocopy $worst)." danger
     } else {
-        Write-Host "Готово (наибольший код robocopy $worst)." -ForegroundColor Green
+        Write-DakirLine "Готово (наибольший код robocopy $worst)." success
     }
     if ($reportPath) { Write-Host "Отчёт: $reportPath  (запуск #$runId)" }
-    Write-Host "Технический лог: $log" -ForegroundColor DarkGray
+    Write-DakirLine "Технический лог: $log" muted
     if ($skipped -gt 0) {
-        Write-Host "Пропущено папок: $skipped (причины выше)." -ForegroundColor Yellow
+        Write-DakirLine "Пропущено папок: $skipped (причины выше)." accent
     }
 
     if ($extraFiles -gt 0 -or $extraDirs -gt 0) {
         # Нашлось лишнее в копии: предлагаем открыть список или выйти.
         while ($true) {
             Write-Host ''
-            Write-Host ('Лишнее в копии (есть на HDD, нет в источнике): папок {0}, файлов {1}.' -f $extraDirs, $extraFiles) -ForegroundColor Yellow
-            Write-Host '1. Показать полный список (откроется технический лог на нужной строке)'
-            Write-Host '0. Выйти'
+            Write-DakirLine ('Лишнее в копии (есть на HDD, нет в источнике): папок {0}, файлов {1}.' -f $extraDirs, $extraFiles) accent
+            Write-DakirLine '1. Показать полный список (откроется технический лог на нужной строке)' accent
+            Write-DakirLine '0. Выйти' accent
             if ((Ask 'Выбор') -eq '1') { Open-FileAtLine $log $extraLine } else { break }
         }
     } else {
@@ -778,16 +810,16 @@ function Edit-Sources([string]$Folder) {
         $sources = @(Get-Sources $dev)
         for ($i = 0; $i -lt $sources.Count; $i++) {
             Write-Host ('{0}. {1}' -f ($i + 1), $sources[$i].path)
-            Write-Host ('      копия: {0}' -f (Join-Path (Join-Path $script:DataDir $dev.folder) $sources[$i].name)) -ForegroundColor DarkGray
+            Write-DakirLine ('      копия: {0}' -f (Join-Path (Join-Path $script:DataDir $dev.folder) $sources[$i].name)) muted
         }
         Write-Host ''
         if ($isThisPc) {
             Write-Host 'a. Добавить папку'
             Write-Host 'd. Убрать папку из списка'
         } else {
-            Write-Host "Менять список можно только на компьютере '$($dev.computerName)'." -ForegroundColor Yellow
+            Write-DakirLine "Менять список можно только на компьютере '$($dev.computerName)'." accent
         }
-        Write-Host '0. Назад'
+        Write-DakirLine '0. Назад' accent
         Write-Host ''
         $c = Ask 'Выбор'
         if ($c -eq '0' -or $c -eq '') { return }
@@ -801,9 +833,9 @@ function Edit-Sources([string]$Folder) {
             $v = (Ask 'Новая папка-источник').Trim('"')
             if (-not $v) { continue }
             $problem = Test-SourceProblem $v $cur
-            if ($problem) { Write-Host $problem -ForegroundColor Red; Pause-Menu; continue }
+            if ($problem) { Write-DakirLine $problem danger; Pause-Menu; continue }
             $name = New-SourceName $v $cur
-            Write-Host "Копия будет лежать в: $(Join-Path (Join-Path $script:DataDir $target.folder) $name)" -ForegroundColor DarkGray
+            Write-DakirLine "Копия будет лежать в: $(Join-Path (Join-Path $script:DataDir $target.folder) $name)" muted
             if (Confirm-Action "Добавить папку '$v'?") {
                 $cur += [pscustomobject]@{ path = $v; name = $name }
                 Set-Sources $target $cur
@@ -812,14 +844,14 @@ function Edit-Sources([string]$Folder) {
         }
         elseif ($c -eq 'd' -or $c -eq 'D') {
             if ($cur.Count -le 1) {
-                Write-Host 'Нельзя убрать последнюю папку: у устройства должна быть хотя бы одна.' -ForegroundColor Red
+                Write-DakirLine 'Нельзя убрать последнюю папку: у устройства должна быть хотя бы одна.' danger
                 Pause-Menu; continue
             }
             $n = 0
             if (-not [int]::TryParse((Ask 'Номер папки, которую убрать'), [ref]$n) -or $n -lt 1 -or $n -gt $cur.Count) { continue }
             $removed = $cur[$n - 1]
             Write-Host ''
-            Write-Host 'Будет убрана только ЗАПИСЬ о папке из списка. Файлы НЕ удаляются:' -ForegroundColor Yellow
+            Write-DakirLine 'Будет убрана только ЗАПИСЬ о папке из списка. Файлы НЕ удаляются:' accent
             Write-Host "  - уже скопированные файлы остаются на HDD: $(Join-Path (Join-Path $script:DataDir $target.folder) $removed.name)"
             Write-Host "  - исходные файлы на компьютере не затрагиваются: $($removed.path)"
             if (Confirm-Action "Убрать '$($removed.path)' из списка?") {
@@ -840,16 +872,16 @@ function Edit-Device([string]$Folder) {
         $isThisPc = Test-ThisPc $dev
         Write-Host "Компьютер (задаётся автоматически, не редактируется): $($dev.computerName)"
         if (-not $isThisPc) {
-            Write-Host "Это НЕ текущий компьютер ($env:COMPUTERNAME)." -ForegroundColor Yellow
+            Write-DakirLine "Это НЕ текущий компьютер ($env:COMPUTERNAME)." accent
         }
         Write-Host ''
         Write-Host "1. Название          : $($dev.name)"
         $devSources = @(Get-Sources $dev)
         Write-Host ("2. Папки-источники   : {0} шт." -f $devSources.Count)
-        foreach ($s in $devSources) { Write-Host ('      {0}' -f $s.path) -ForegroundColor DarkGray }
+        foreach ($s in $devSources) { Write-DakirLine ('      {0}' -f $s.path) muted }
         Write-Host ("3. Исключаемые папки : {0}  (действуют для всех источников)" -f ((@($dev.excludeDirs)) -join ', '))
-        if (-not $isThisPc) { Write-Host '4. Привязать к этому компьютеру' }
-        Write-Host '0. Назад'
+        if (-not $isThisPc) { Write-DakirLine '4. Привязать к этому компьютеру' accent }
+        Write-DakirLine '0. Назад' accent
         Write-Host ''
         $c = Ask 'Что изменить'
         if ($c -eq '0' -or $c -eq '') { return }
@@ -862,7 +894,7 @@ function Edit-Device([string]$Folder) {
                 $v = Ask 'Новое название'
                 if (-not $v) { break }
                 if ($list | Where-Object { $_.name -eq $v -and $_.folder -ne $Folder }) {
-                    Write-Host 'Устройство с таким названием уже есть.' -ForegroundColor Red; Pause-Menu; break
+                    Write-DakirLine 'Устройство с таким названием уже есть.' danger; Pause-Menu; break
                 }
                 if (Confirm-Action "Изменить название на '$v'?") { $target.name = $v; Save-Devices $list }
             }
@@ -877,8 +909,8 @@ function Edit-Device([string]$Folder) {
             '4' {
                 if ($isThisPc) { break }
                 Write-Host ''
-                Write-Host "Сейчас устройство привязано к компьютеру: $($dev.computerName)" -ForegroundColor Yellow
-                Write-Host "Будет привязано к текущему         : $env:COMPUTERNAME" -ForegroundColor Yellow
+                Write-DakirLine "Сейчас устройство привязано к компьютеру: $($dev.computerName)" accent
+                Write-DakirLine "Будет привязано к текущему         : $env:COMPUTERNAME" accent
                 Write-Host 'Используйте это, только если это тот же компьютер (переустановили Windows, заменили систему).'
                 Write-Host 'Папка-источник останется прежней, при необходимости поправьте её после привязки.'
                 if (Confirm-Action 'Привязать устройство к этому компьютеру?') {
@@ -897,7 +929,7 @@ function Edit-Device([string]$Folder) {
 function Open-DeviceFolder($Dev) {
     $path = Join-Path $script:DataDir $Dev.folder
     if (-not (Test-Path -LiteralPath $path -PathType Container)) {
-        Write-Host 'Папки с копией ещё нет: синхронизация для этого устройства не запускалась.' -ForegroundColor Yellow
+        Write-DakirLine 'Папки с копией ещё нет: синхронизация для этого устройства не запускалась.' accent
         Pause-Menu; return
     }
     Start-Process explorer.exe -ArgumentList ('"{0}"' -f $path)
@@ -913,10 +945,10 @@ function Show-DeviceMenu([string]$Folder) {
         foreach ($s in @(Get-Sources $dev)) { Write-Host "Источник  : $($s.path)" }
         Write-Host "Копии     : $(Join-Path $script:DataDir $dev.folder)  (по подпапке на каждый источник)"
         Write-Host ''
-        Write-Host '1. Провести синхронизацию'
-        Write-Host '2. Изменить настройки'
-        Write-Host '3. Открыть папку с копией'
-        Write-Host '0. Назад'
+        Write-DakirLine '1. Провести синхронизацию' accent
+        Write-DakirLine '2. Изменить настройки' accent
+        Write-DakirLine '3. Открыть папку с копией' accent
+        Write-DakirLine '0. Назад' accent
         Write-Host ''
         switch (Ask 'Выбор') {
             '1' { Invoke-Sync $dev }
@@ -937,12 +969,12 @@ function Add-Device {
     $name = Ask 'Название (например: Мой - Дом)'
     if (-not $name) { Write-Host 'Название обязательно. Отмена.'; Pause-Menu; return }
     if ($list | Where-Object { $_.name -eq $name }) {
-        Write-Host 'Устройство с таким названием уже есть.' -ForegroundColor Red; Pause-Menu; return
+        Write-DakirLine 'Устройство с таким названием уже есть.' danger; Pause-Menu; return
     }
 
     # Компьютер определяется автоматически, вводить его нельзя.
     $pc = $env:COMPUTERNAME
-    Write-Host "Компьютер определён автоматически: $pc" -ForegroundColor DarkGray
+    Write-DakirLine "Компьютер определён автоматически: $pc" muted
 
     # Папок-источников может быть несколько.
     $srcs = @()
@@ -951,13 +983,13 @@ function Add-Device {
         else { $prompt = "Ещё одна папка-источник №$($srcs.Count + 1) (Enter - закончить)" }
         $v = (Ask $prompt).Trim('"')
         if (-not $v) {
-            if ($srcs.Count -eq 0) { Write-Host 'Нужна хотя бы одна папка. Отмена.' -ForegroundColor Red; Pause-Menu; return }
+            if ($srcs.Count -eq 0) { Write-DakirLine 'Нужна хотя бы одна папка. Отмена.' danger; Pause-Menu; return }
             break
         }
         $problem = Test-SourceProblem $v $srcs
-        if ($problem) { Write-Host $problem -ForegroundColor Red; continue }
+        if ($problem) { Write-DakirLine $problem danger; continue }
         $srcs += [pscustomobject]@{ path = $v; name = (New-SourceName $v $srcs) }
-        Write-Host "Добавлено: $v" -ForegroundColor DarkGray
+        Write-DakirLine "Добавлено: $v" muted
     }
 
     $ex = Read-ExcludeDirs (Ask 'Исключаемые папки через запятую, для всех источников (можно пусто)')
@@ -965,12 +997,12 @@ function Add-Device {
     $folder = New-FolderName $name $list
 
     Write-Host ''
-    Write-Host 'Будет добавлено:' -ForegroundColor Yellow
+    Write-DakirLine 'Будет добавлено:' accent
     Write-Host "  Название   : $name"
     Write-Host "  Компьютер  : $pc (автоматически)"
     foreach ($s in $srcs) {
         Write-Host "  Источник   : $($s.path)"
-        Write-Host ("               -> {0}" -f (Join-Path (Join-Path $script:DataDir $folder) $s.name)) -ForegroundColor DarkGray
+        Write-DakirLine ("               -> {0}" -f (Join-Path (Join-Path $script:DataDir $folder) $s.name)) muted
     }
     Write-Host ("  Исключения : {0}" -f ($ex -join ', '))
     Write-Host ''
@@ -986,7 +1018,7 @@ function Add-Device {
     }
     $list += $new
     Save-Devices $list
-    Write-Host 'Устройство добавлено.' -ForegroundColor Green
+    Write-DakirLine 'Устройство добавлено.' success
     Pause-Menu
 }
 
@@ -999,7 +1031,7 @@ function Remove-Device {
     # Удалять можно только устройство, привязанное к этому компьютеру.
     if (-not (Test-ThisPc $dev)) {
         Write-Host ''
-        Write-Host "Устройство '$($dev.name)' привязано к другому компьютеру: $($dev.computerName)." -ForegroundColor Red
+        Write-DakirLine "Устройство '$($dev.name)' привязано к другому компьютеру: $($dev.computerName)." danger
         Write-Host "Сейчас вы на компьютере: $env:COMPUTERNAME."
         Write-Host 'Удалить его можно только с того компьютера, к которому оно привязано.'
         Write-Host 'Если это тот же компьютер (сменилась система), привяжите устройство в его настройках.'
@@ -1008,8 +1040,8 @@ function Remove-Device {
 
     $copyPath = Join-Path $script:DataDir $dev.folder
     Write-Host ''
-    Write-Host "Будет удалена только ЗАПИСЬ об устройстве '$($dev.name)' из списка (devices.json)." -ForegroundColor Yellow
-    Write-Host 'Файлы НЕ удаляются:' -ForegroundColor Yellow
+    Write-DakirLine "Будет удалена только ЗАПИСЬ об устройстве '$($dev.name)' из списка (devices.json)." accent
+    Write-DakirLine 'Файлы НЕ удаляются:' accent
     Write-Host "  - уже скопированные файлы остаются на HDD: $copyPath"
     foreach ($s in @(Get-Sources $dev)) {
         Write-Host "  - исходные файлы на компьютере не затрагиваются: $($s.path)"
@@ -1022,7 +1054,7 @@ function Remove-Device {
     $rest = @($list | Where-Object { $_.folder -ne $dev.folder })
     Save-Devices $rest
     Write-Host ''
-    Write-Host 'Запись удалена. Файлы не тронуты.' -ForegroundColor Green
+    Write-DakirLine 'Запись удалена. Файлы не тронуты.' success
     Write-Host "Если копия больше не нужна, папку можно удалить вручную: $copyPath"
     Pause-Menu
 }
@@ -1034,7 +1066,7 @@ function Open-InExplorer {
     $list = @(Get-Devices)
     Show-DeviceList $list
     Write-Host 'c. Общая папка (копии всех устройств)'
-    Write-Host '0. Назад'
+    Write-DakirLine '0. Назад' accent
     Write-Host ''
     $c = Ask 'Выбор'
     if ($c -eq '0' -or $c -eq '') { return }
@@ -1048,7 +1080,7 @@ function Open-InExplorer {
     }
 
     if (-not (Test-Path -LiteralPath $path -PathType Container)) {
-        Write-Host 'Этой папки ещё нет: копирование для неё не запускалось.' -ForegroundColor Yellow
+        Write-DakirLine 'Этой папки ещё нет: копирование для неё не запускалось.' accent
         Pause-Menu; return
     }
     Start-Process explorer.exe -ArgumentList ('"{0}"' -f $path)
@@ -1057,7 +1089,7 @@ function Open-InExplorer {
 # ---------------------------------------------------------------- главное меню
 
 $script:MachineId = Get-MachineId
-try { Update-PcRecords } catch { Write-Host "Не удалось обновить записи: $($_.Exception.Message)" -ForegroundColor Yellow }
+try { Update-PcRecords } catch { Write-DakirLine "Не удалось обновить записи: $($_.Exception.Message)" accent }
 
 $running = $true
 while ($running) {
@@ -1065,14 +1097,21 @@ while ($running) {
         $devices = @(Get-Devices)
         Write-Title 'Резервное копирование'
         if ($devices.Count -eq 0) {
-            Write-Host 'Устройств пока нет - добавьте первое (пункт 2).' -ForegroundColor Yellow
+            Write-DakirLine 'Устройств пока нет - добавьте первое (пункт 2).' accent
             Write-Host ''
         }
-        Write-Host '1. Выбрать устройство'
-        Write-Host '2. Добавить устройство'
-        Write-Host '3. Удалить устройство'
-        Write-Host '4. Открыть проводник с файлами'
-        Write-Host '0. Выход'
+        Write-Host ('Устройств: {0}' -f $devices.Count)
+        Write-Host ''
+        Write-DakirLine '1. Выбрать устройство' accent
+        Write-DakirLine '2. Добавить устройство' accent
+        Write-DakirLine '3. Удалить устройство (с подтверждением)' accent
+        Write-DakirLine '4. Открыть проводник с файлами' accent
+        Write-DakirLine '5. О DAKIR' accent
+        if ($null -eq $env:NO_COLOR -and $env:TERM -ne 'dumb' -and
+            ($Host.UI.SupportsVirtualTerminal -or $env:WT_SESSION -or $env:COLORTERM -in @('truecolor','24bit'))) {
+            Write-DakirLine '6. Сменить тему' accent
+        }
+        Write-DakirLine '0. Выход' accent
         Write-Host ''
 
         switch (Ask 'Выбор') {
@@ -1084,11 +1123,26 @@ while ($running) {
             '2' { Add-Device }
             '3' { Remove-Device }
             '4' { Open-InExplorer }
+            '5' {
+                Write-Title 'О DAKIR'
+                Write-DakirLine 'Алексей Фомин · @Dakirchik' accent
+                Write-DakirLine 'DAKIR — Инженерия повседневности.' ink
+                Write-Host 'Backup Data PC помогает сохранить рабочие файлы.'
+                Write-Host ''
+                Write-DakirLine '1. GitHub   https://github.com/Dakirchik' accent
+                Write-DakirLine '2. Хабр     https://habr.com/ru/users/Dakirchik/' accent
+                Write-DakirLine '0. Назад' accent
+                switch (Ask 'Открыть в браузере') {
+                    '1' { Start-Process -FilePath 'https://github.com/Dakirchik' }
+                    '2' { Start-Process -FilePath 'https://habr.com/ru/users/Dakirchik/' }
+                }
+            }
+            '6' { $script:DakirTheme = if ($script:DakirTheme -eq 'light') { 'dark' } else { 'light' } }
             '0' { $running = $false }
         }
     } catch {
         Write-Host ''
-        Write-Host "Ошибка: $($_.Exception.Message)" -ForegroundColor Red
+        Write-DakirLine "Ошибка: $($_.Exception.Message)" danger
         Pause-Menu
     }
 }

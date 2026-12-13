@@ -1,0 +1,7 @@
+Backup Data PC · Built by DAKIR
+
+The project code is licensed under the MIT License. See LICENSE for authorship and terms.
+The DAKIR logo and brand artwork are excluded from the MIT grant.
+They may be displayed and redistributed unchanged as part of Backup Data PC.
+All other rights to those brand assets are reserved.
+Third-party materials remain under their respective licenses.
