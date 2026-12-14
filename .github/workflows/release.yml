@@ -1,7 +1,14 @@
 name: Publish release
 on:
+  workflow_dispatch:
   push:
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
     tags: ['v1.0.0']
+
+concurrency:
+  group: release-v1.0.0
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -14,6 +21,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: refs/tags/v1.0.0
+      - name: Verify release commit
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne '90fe36529bb2de59fb9aeb45e30c84a43c8f848d') { throw "Unexpected tag target" }
       - name: Build and verify
         shell: pwsh
         run: |
@@ -22,10 +34,48 @@ jobs:
           if ($errors -or (Get-Content config/devices.example.json -Raw | ConvertFrom-Json).devices.Count) { throw "Check backup files" }
           git archive --format=zip --output=backup-data-pc-1.0.0.zip HEAD -- Start.cmd config/backup-menu.ps1 config/devices.example.json VERSION README.md docs LICENSE NOTICE.txt
           if ($LASTEXITCODE) { throw "Packaging failed" }
-          Get-FileHash backup-data-pc-1.0.0.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA256SUMS.txt -Encoding utf8
-      - name: Publish tagged files
+      - name: Publish missing files
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.0" --verify-tag --title "Backup Data PC 1.0.0 — резервное копирование для Windows" --notes-file RELEASE.md backup-data-pc-1.0.0.zip SHA256SUMS.txt
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v1.0.0'
+          $files = @('backup-data-pc-1.0.0.zip')
+          $endpoint = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/tags/$tag"
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $response = Invoke-WebRequest -Uri $endpoint -Headers $headers -SkipHttpErrorCheck
+          if ($response.StatusCode -eq 404 -and $env:GITHUB_REF -eq "refs/tags/$tag") {
+            Get-FileHash -Path $files -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA256SUMS.txt -Encoding utf8
+            gh release create "v1.0.0" --verify-tag --title "Backup Data PC 1.0.0 — резервное копирование для Windows" --notes-file RELEASE.md backup-data-pc-1.0.0.zip SHA256SUMS.txt
+            if ($LASTEXITCODE) { throw 'Release creation failed' }
+            return
+          }
+          if ($response.StatusCode -ne 200) { throw "Release lookup failed: $($response.StatusCode)" }
+          $release = $response.Content | ConvertFrom-Json
+          if ($release.tag_name -ne $tag -or $release.draft) { throw 'Expected a published release for this tag' }
+          $missing = @()
+          $lines = foreach ($file in $files) {
+            $asset = $release.assets | Where-Object name -eq $file
+            if ($asset) {
+              if ($asset.state -ne 'uploaded' -or $asset.digest -notmatch '^sha256:[0-9a-f]{64}$') { throw "Cannot verify $file" }
+              $hash = $asset.digest.Substring(7)
+            } else {
+              $missing += $file
+              $hash = (Get-FileHash -LiteralPath $file).Hash.ToLower()
+            }
+            "$hash  $file"
+          }
+          $lines | Set-Content SHA256SUMS.txt -Encoding utf8
+          $checksum = $release.assets | Where-Object name -eq 'SHA256SUMS.txt'
+          if (!$checksum) {
+            $missing += 'SHA256SUMS.txt'
+          } elseif ($checksum.digest -ne "sha256:$((Get-FileHash SHA256SUMS.txt).Hash)") {
+            throw 'Existing checksums differ. Review before replacing any file.'
+          }
+          if (!$missing.Count) { Write-Host 'All release assets are present'; return }
+          if ($release.immutable) { throw 'Release is immutable' }
+          foreach ($file in $missing) {
+            gh release upload $tag $file
+            if ($LASTEXITCODE) { throw "Upload failed: $file" }
+          }
