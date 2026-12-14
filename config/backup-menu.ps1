@@ -1111,6 +1111,8 @@ while ($running) {
             ($Host.UI.SupportsVirtualTerminal -or $env:WT_SESSION -or $env:COLORTERM -in @('truecolor','24bit'))) {
             Write-DakirLine '6. Сменить тему' accent
         }
+        Write-DakirLine '7. Проверить обновления (нужен интернет)' accent
+        Write-DakirLine '8. Удалить Backup Data PC…' accent
         Write-DakirLine '0. Выход' accent
         Write-Host ''
 
@@ -1138,6 +1140,34 @@ while ($running) {
                 }
             }
             '6' { $script:DakirTheme = if ($script:DakirTheme -eq 'light') { 'dark' } else { 'light' } }
+            '7' {
+                $url = 'https://github.com/Dakirchik/backup-data-pc/releases/latest'
+                try {
+                    $current = [version](Get-Content -LiteralPath (Join-Path $script:Root 'VERSION') -Raw).Trim()
+                    $latest = Invoke-RestMethod 'https://api.github.com/repos/Dakirchik/backup-data-pc/releases/latest' -TimeoutSec 10
+                    $version = [version]$latest.tag_name.TrimStart('v')
+                    if ($version -gt $current) {
+                        if (Confirm-Action "Доступна версия $version. Открыть загрузку?") { Start-Process $url }
+                    } else { Write-DakirLine 'Новых версий нет.' accent }
+                } catch { Write-DakirLine "Проверьте интернет или откройте $url" danger }
+                Pause-Menu
+            }
+            '8' {
+                if (Test-Path -LiteralPath (Join-Path $script:Root '.git')) {
+                    Write-DakirLine 'Это папка разработки. См. раздел удаления в README.' danger
+                    Pause-Menu
+                } else {
+                    Write-Host "Папка программы — $script:Root"
+                    Write-Host 'Копии, настройки устройств и журналы сохранятся.'
+                    if (Confirm-Action 'Удалить Start.cmd, VERSION и backup-menu.ps1?') {
+                        foreach ($file in 'Start.cmd','VERSION','config/backup-menu.ps1') {
+                            $target = Join-Path $script:Root $file
+                            if (Test-Path -LiteralPath $target -PathType Leaf) { Remove-Item -LiteralPath $target }
+                        }
+                        $running = $false
+                    }
+                }
+            }
             '0' { $running = $false }
         }
     } catch {
