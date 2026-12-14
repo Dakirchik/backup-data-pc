@@ -1131,12 +1131,12 @@ while ($running) {
                 Write-DakirLine 'DAKIR — Инженерия повседневности.' ink
                 Write-Host 'Backup Data PC помогает сохранить рабочие файлы.'
                 Write-Host ''
-                Write-DakirLine '1. GitHub   https://github.com/Dakirchik' accent
-                Write-DakirLine '2. Хабр     https://habr.com/ru/users/Dakirchik/' accent
+                Write-DakirLine '1. Сайт      https://dakir.tech/' accent
+                Write-DakirLine '2. Telegram  https://t.me/dakirtech' accent
                 Write-DakirLine '0. Назад' accent
                 switch (Ask 'Открыть в браузере') {
-                    '1' { Start-Process -FilePath 'https://github.com/Dakirchik' }
-                    '2' { Start-Process -FilePath 'https://habr.com/ru/users/Dakirchik/' }
+                    '1' { Start-Process -FilePath 'https://dakir.tech/' }
+                    '2' { Start-Process -FilePath 'https://t.me/dakirtech' }
                 }
             }
             '6' { $script:DakirTheme = if ($script:DakirTheme -eq 'light') { 'dark' } else { 'light' } }

@@ -65,8 +65,8 @@ logs/raw/                     — технические логи (не вход
 
 ## О DAKIR
 
-В главном меню выберите **5. О DAKIR**. Для перехода на GitHub нажмите 1, для Хабра — 2.
+В главном меню выберите **5. О DAKIR**. Чтобы открыть сайт, нажмите 1. Для перехода в Telegram нажмите 2.
 
 **DAKIR — Инженерия повседневности.**
 
-Built by DAKIR · [GitHub](https://github.com/Dakirchik) · [Хабр](https://habr.com/ru/users/Dakirchik/)
+Built by [DAKIR](https://dakir.tech/) · [Telegram](https://t.me/dakirtech)
